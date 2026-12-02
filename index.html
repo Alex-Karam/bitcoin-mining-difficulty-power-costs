@@ -1,0 +1,603 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Bitcoin Mining Difficulty and the Break-Even Electricity Price</title>
+<style>
+  :root {
+    --blue: #0072B2;
+    --orange: #D55E00;
+    --light-blue: #56B4E9;
+    --page: #FFFFFF;
+    --ink: #17283b;
+    --muted: #4b5e71;
+    --border: #dce5ed;
+    --grid: #e8eef4;
+    --soft-blue: #eef5fa;
+    --soft-orange: #fff3ea;
+    --font: "Segoe UI", Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #eaf0f5; color: var(--ink); font-family: var(--font); }
+  button, select { font: inherit; color: inherit; }
+  button:focus-visible, select:focus-visible, a:focus-visible, canvas:focus-visible {
+    outline: 3px solid var(--blue);
+    outline-offset: 4px;
+  }
+  [hidden] { display: none !important; }
+  #preview-frame { position: relative; margin: 18px auto; }
+  #report { width: 1920px; height: 1080px; transform-origin: top left; background: var(--page); }
+  body.capture #preview-frame { margin: 0; }
+  .page {
+    width: 100%; height: 100%; padding: 38px 55px 30px;
+    border-top: 6px solid var(--blue);
+    display: grid; gap: 20px;
+    grid-template-rows: 118px 114px 370px 1fr 25px;
+  }
+  .page.power { grid-template-rows: 118px 114px 1fr 25px; }
+  .page-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; }
+  .project-title { margin: 0 0 4px; color: var(--blue); font-size: 19px; font-weight: 600; }
+  h1 { margin: 0; font-size: 48px; font-weight: 650; letter-spacing: -0.035em; line-height: 1.05; }
+  .subtitle { margin: 8px 0 0; color: var(--muted); font-size: 20px; }
+  .header-tools { display: grid; justify-items: end; gap: 12px; }
+  .page-tabs { display: flex; align-items: center; gap: 4px; background: #f0f4f8; padding: 4px; border-radius: 7px; }
+  .page-tabs button {
+    border: 0; background: transparent; padding: 10px 17px;
+    border-radius: 4px; font-size: 17px; font-weight: 600; color: var(--muted); cursor: pointer;
+  }
+  .page-tabs button[aria-current="page"] { color: white; background: var(--blue); }
+  .page-picker { display: flex; gap: 10px; align-items: center; font-size: 17px; }
+  select {
+    min-width: 154px; padding: 7px 12px; border: 1px solid #bfccd8;
+    background: white; border-radius: 4px;
+  }
+  #epoch-picker { min-width: 248px; }
+  .kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 17px; }
+  .kpi { padding: 14px 19px; border: 1px solid var(--border); border-radius: 6px; background: #f8fafc; min-width: 0; }
+  .kpi.feature { background: var(--soft-orange); border-color: #edccad; }
+  .kpi-label { font-size: 17px; font-weight: 600; color: var(--muted); }
+  .kpi-value { margin-top: 2px; font-size: 36px; line-height: 1.13; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .kpi-value .unit { font-size: 17px; font-weight: 600; color: var(--muted); }
+  .kpi-note { margin-top: 3px; font-size: 16px; color: var(--muted); }
+  .forecast-visuals, .forecast-details, .power-visuals {
+    min-width: 0; min-height: 0; display: grid; gap: 20px;
+  }
+  .forecast-visuals { grid-template-columns: 1.08fr 1fr; }
+  .forecast-details { grid-template-columns: 1.7fr 1fr; }
+  .power-visuals { grid-template-columns: 2.45fr 1fr; }
+  .panel { min-width: 0; min-height: 0; padding: 17px 20px; border: 1px solid var(--border); border-radius: 6px; background: white; }
+  .chart-panel { display: flex; flex-direction: column; }
+  .panel h2 { font-size: 24px; line-height: 1.2; margin: 0; font-weight: 650; }
+  .panel p { color: var(--muted); margin: 5px 0 0; font-size: 17px; }
+  .legend { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px; margin: 10px 0 5px; font-size: 16px; color: var(--muted); }
+  .legend span { display: inline-flex; gap: 7px; align-items: center; white-space: nowrap; }
+  .swatch { display: inline-block; width: 21px; height: 8px; border-radius: 1px; background: var(--orange); }
+  .swatch.dot { width: 10px; height: 10px; border-radius: 100%; }
+  .swatch.ensemble { background: var(--light-blue); }
+  .swatch.band { background: #f9d9c0; }
+  .swatch.line { height: 0; border-top: 3px solid var(--orange); }
+  .swatch.actual { height: 0; background: transparent; border-top: 3px dashed var(--blue); }
+  .swatch.reference { height: 0; background: transparent; border-top: 2px dashed #7e8d9c; }
+  .swatch.tariff { height: 0; background: transparent; border-top: 3px dotted #4b5e71; }
+  .chart { flex: 1; position: relative; min-height: 0; min-width: 0; margin-top: 1px; }
+  canvas { display: block; width: 100%; height: 100%; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { padding: 7px 8px; border-bottom: 1px solid var(--grid); text-align: right; white-space: nowrap; }
+  th { font-size: 15px; font-weight: 650; color: var(--muted); }
+  td { font-size: 18px; }
+  th:first-child, td:first-child { padding-left: 9px; text-align: left; }
+  .model-table { margin-top: 6px; }
+  .model-table th, .model-table td { padding-top: 5px; padding-bottom: 5px; }
+  .model-table .emphasis { background: var(--soft-orange); font-weight: 650; }
+  .table-note { margin-top: 8px !important; font-size: 15px !important; }
+  .case { background: var(--soft-blue); border-color: #d2e3ef; }
+  .case-kpis { display: flex; gap: 42px; margin: 20px 0 13px; }
+  .case-kpis span { display: block; font-size: 16px; color: var(--muted); }
+  .case-kpis strong { font-size: 29px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .case p:last-child { max-width: 530px; line-height: 1.45; }
+  .power-side { min-height: 0; display: grid; grid-template-rows: auto 1fr; gap: 20px; }
+  .tariff-table { margin-top: 13px; }
+  .tariff-table th, .tariff-table td { padding-top: 10px; padding-bottom: 10px; }
+  .tariff-table .reference-row { background: var(--soft-blue); }
+  .tariff-table .good { color: var(--blue); font-weight: 650; }
+  .tariff-table .shortfall { color: #a64b13; font-weight: 650; }
+  .assumptions { display: grid; grid-template-columns: 1fr auto; gap: 0 14px; margin: 11px 0 0; font-size: 17px; }
+  .assumptions dt, .assumptions dd { padding: 7px 0; border-bottom: 1px solid var(--grid); }
+  .assumptions dt { color: var(--muted); }
+  .assumptions dd { margin: 0; text-align: right; font-weight: 600; white-space: nowrap; }
+  .page-footer { display: flex; justify-content: space-between; align-items: center; gap: 16px; color: var(--muted); font-size: 15px; }
+  .page-footer a { color: var(--blue); text-underline-offset: 3px; }
+  .hover-detail {
+    position: absolute; z-index: 1; pointer-events: none; padding: 8px 12px;
+    background: #17283b; color: white; border-radius: 4px;
+    font-size: 16px; white-space: nowrap; box-shadow: 0 2px 6px #0002;
+  }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+</style>
+</head>
+<body>
+<main id="preview-frame">
+  <div id="report" aria-label="Bitcoin mining difficulty report">
+    <section class="page" id="forecast-page" aria-labelledby="forecast-title">
+      <header class="page-header">
+        <div>
+          <p class="project-title">Bitcoin mining difficulty and power costs</p>
+          <h1 id="forecast-title">Forecast performance</h1>
+          <p class="subtitle">Bitcoin mainnet · Epoch midpoint forecasts · 2016 to 30 November 2026 UTC</p>
+        </div>
+        <div class="header-tools">
+          <nav class="page-tabs" aria-label="Report pages">
+            <button type="button" data-page="forecast" aria-current="page">Forecast performance</button>
+            <button type="button" data-page="power">Electricity break-even</button>
+          </nav>
+          <label class="page-picker" for="year-picker">Test year <select id="year-picker"><option value="all">All years</option></select></label>
+        </div>
+      </header>
+
+      <section class="kpis" aria-label="Forecast performance measures">
+        <div class="kpi"><div class="kpi-label">Test epochs</div><div class="kpi-value" id="forecast-count"></div><div class="kpi-note" id="forecast-period"></div></div>
+        <div class="kpi"><div class="kpi-label">Rolling difficulty MAE</div><div class="kpi-value" id="rolling-mae"></div><div class="kpi-note" id="pace-mae"></div></div>
+        <div class="kpi feature"><div class="kpi-label">MAE reduction vs pace</div><div class="kpi-value" id="rolling-gain"></div><div class="kpi-note" id="relative-gain"></div></div>
+        <div class="kpi"><div class="kpi-label">Coverage of rolling 80% interval</div><div class="kpi-value" id="rolling-coverage"></div><div class="kpi-note" id="rolling-width"></div></div>
+      </section>
+
+      <div class="forecast-visuals">
+        <section class="panel chart-panel" aria-labelledby="scatter-title">
+          <h2 id="scatter-title">Forecast versus realised difficulty</h2>
+          <div class="legend"><span><i class="swatch dot" aria-hidden="true"></i>Rolling history blend</span><span><i class="swatch reference" aria-hidden="true"></i>Exact forecast</span></div>
+          <div class="chart">
+            <canvas id="scatter-chart" role="img" aria-label="Scatter plot of rolling forecasts against realised difficulty changes"></canvas>
+            <div class="hover-detail" id="scatter-detail" hidden></div>
+          </div>
+        </section>
+        <section class="panel chart-panel" aria-labelledby="annual-title">
+          <h2 id="annual-title">Where the gain came from</h2>
+          <div class="legend"><span><i class="swatch" aria-hidden="true"></i>Rolling history blend</span><span><i class="swatch ensemble" aria-hidden="true"></i>50/50 ensemble</span></div>
+          <div class="chart"><canvas id="annual-chart" role="img" aria-label="Annual difficulty MAE reduction versus pace, with positive values indicating lower error"></canvas></div>
+        </section>
+      </div>
+
+      <div class="forecast-details">
+        <section class="panel" aria-labelledby="comparison-title">
+          <h2 id="comparison-title">Models on the same epochs</h2>
+          <table class="model-table">
+            <thead><tr><th scope="col">Model</th><th scope="col">Difficulty MAE (pp)</th><th scope="col">Gain vs pace (pp)</th><th scope="col">Hash-rate error (%)</th><th scope="col">80% interval coverage</th></tr></thead>
+            <tbody id="comparison-rows"></tbody>
+          </table>
+          <p class="table-note">Expanding and 50/50 ensemble were exploratory replays on the same test history.</p>
+        </section>
+        <section class="panel case" aria-labelledby="case-title">
+          <h2 id="case-title">The July 2021 slowdown</h2>
+          <p>Adjustment recorded on 3 July 2021 UTC</p>
+          <div class="case-kpis">
+            <div><span>Midpoint forecast</span><strong id="july-forecast"></strong></div>
+            <div><span>Realised change</span><strong id="july-actual"></strong></div>
+          </div>
+          <p id="july-timing"></p>
+        </section>
+      </div>
+
+      <footer class="page-footer">
+        <span>2026* covers origins through 30 November UTC. pp = percentage points.</span>
+        <a href="report/sources.html">Sources and methodology</a>
+      </footer>
+    </section>
+
+    <section class="page power" id="power-page" aria-labelledby="power-title" hidden>
+      <header class="page-header">
+        <div>
+          <p class="project-title">Bitcoin mining difficulty and power costs</p>
+          <h1 id="power-title">Electricity break-even</h1>
+          <p class="subtitle">Antminer S21 · Rolling forecast · Fixed-price scenario</p>
+        </div>
+        <div class="header-tools">
+          <nav class="page-tabs" aria-label="Report pages">
+            <button type="button" data-page="forecast">Forecast performance</button>
+            <button type="button" data-page="power" aria-current="page">Electricity break-even</button>
+          </nav>
+          <label class="page-picker" for="epoch-picker">Forecast origin (UTC) <select id="epoch-picker"></select></label>
+        </div>
+      </header>
+
+      <section class="kpis" aria-label="Selected epoch economics">
+        <div class="kpi feature"><div class="kpi-label">Forecast break-even</div><div class="kpi-value" id="power-point"></div><div class="kpi-note" id="power-height"></div></div>
+        <div class="kpi"><div class="kpi-label">80% forecast interval</div><div class="kpi-value" id="power-interval"></div><div class="kpi-note">Difficulty uncertainty at the fixed scenario price</div></div>
+        <div class="kpi"><div class="kpi-label">Revenue before power</div><div class="kpi-value" id="power-revenue"></div><div class="kpi-note">Expected daily revenue after pool fees</div></div>
+        <div class="kpi"><div class="kpi-label">Daily electricity use</div><div class="kpi-value" id="power-energy"></div><div class="kpi-note">At 100% uptime and 3.5 kW wall draw</div></div>
+      </section>
+
+      <div class="power-visuals">
+        <section class="panel chart-panel" aria-labelledby="power-chart-title">
+          <h2 id="power-chart-title">Electricity price the rig could cover</h2>
+          <p>24 forecast origins through 30 November 2026 UTC</p>
+          <div class="legend">
+            <span><i class="swatch line" aria-hidden="true"></i>Forecast</span>
+            <span><i class="swatch band" aria-hidden="true"></i>80% forecast band</span>
+            <span><i class="swatch actual" aria-hidden="true"></i>Using realised difficulty</span>
+            <span><i class="swatch tariff" aria-hidden="true"></i>€65/MWh tariff</span>
+          </div>
+          <div class="chart">
+            <canvas id="power-chart" role="img" aria-label="Forecast and realised-difficulty break-even prices over 2026 with an 80 percent forecast band"></canvas>
+            <div class="hover-detail" id="power-detail" hidden></div>
+          </div>
+        </section>
+        <div class="power-side">
+          <section class="panel" aria-labelledby="tariff-title">
+            <h2 id="tariff-title">Daily margin by tariff</h2>
+            <p id="tariff-context"></p>
+            <table class="tariff-table">
+              <thead><tr><th scope="col">Tariff</th><th scope="col">Power bill</th><th scope="col">After power</th></tr></thead>
+              <tbody id="tariff-rows"></tbody>
+            </table>
+            <p class="table-note">Daily margin is revenue after pool fees minus the power bill, before hardware and hosting costs.</p>
+          </section>
+          <section class="panel" aria-labelledby="assumptions-title">
+            <h2 id="assumptions-title">Scenario assumptions</h2>
+            <dl class="assumptions" id="assumption-list"></dl>
+          </section>
+        </div>
+      </div>
+
+      <footer class="page-footer">
+        <span>The realised-difficulty line uses the recorded adjustment and the same BTC price, fees and rig settings.</span>
+        <a href="report/sources.html">Sources and methodology</a>
+      </footer>
+    </section>
+    <div id="selection-status" class="sr-only" aria-live="polite"></div>
+  </div>
+</main>
+<script id="snapshot-data" type="application/json">{"summary":{"all":{"flat":{"count":291,"mae":5.095021718833402,"gain":-2.725833176073118,"hashError":null,"coverage":84.87972508591065,"width":16.43687865771483},"pace":{"count":291,"mae":2.3691885427602837,"gain":-0.0,"hashError":4.667255486558476,"coverage":88.65979381443299,"width":8.969677187554947},"rolling":{"count":291,"mae":2.340086359373444,"gain":0.02910218338683975,"hashError":4.607698832391125,"coverage":89.69072164948453,"width":9.02956816096603},"expanding":{"count":291,"mae":2.3691885427602837,"gain":-0.0,"hashError":4.667255486558476,"coverage":88.65979381443299,"width":8.969677187554947},"ensemble":{"count":291,"mae":2.348854075802519,"gain":0.0203344669577641,"hashError":4.626734906322417,"coverage":88.31615120274914,"width":8.976977982929723}},"2016":{"flat":{"count":27,"mae":5.258385472212786,"gain":-2.9006245119292826,"hashError":null,"coverage":85.18518518518519,"width":28.588018920215923},"pace":{"count":27,"mae":2.3577609602835037,"gain":-0.0,"hashError":4.485207699448334,"coverage":100.0,"width":11.189343980984845},"rolling":{"count":27,"mae":2.3577609602835037,"gain":-0.0,"hashError":4.485207699448334,"coverage":100.0,"width":11.189343980984845},"expanding":{"count":27,"mae":2.3577609602835037,"gain":-0.0,"hashError":4.485207699448334,"coverage":100.0,"width":11.189343980984845},"ensemble":{"count":27,"mae":2.3577609602835037,"gain":-0.0,"hashError":4.485207699448334,"coverage":100.0,"width":11.189343980984845}},"2017":{"flat":{"count":28,"mae":7.705924336258257,"gain":-4.722678485675471,"hashError":null,"coverage":85.71428571428571,"width":28.273578158307966},"pace":{"count":28,"mae":2.9832458505827875,"gain":-0.0,"hashError":5.584353649543847,"coverage":92.85714285714286,"width":11.259100998081156},"rolling":{"count":28,"mae":2.9832458505827875,"gain":-0.0,"hashError":5.584353649543847,"coverage":92.85714285714286,"width":11.259100998081156},"expanding":{"count":28,"mae":2.9832458505827875,"gain":-0.0,"hashError":5.584353649543847,"coverage":92.85714285714286,"width":11.259100998081156},"ensemble":{"count":28,"mae":2.9832458505827875,"gain":-0.0,"hashError":5.584353649543847,"coverage":92.85714285714286,"width":11.259100998081156}},"2018":{"flat":{"count":27,"mae":7.213641571551128,"gain":-4.5920058517659035,"hashError":null,"coverage":81.48148148148148,"width":19.547781988095004},"pace":{"count":27,"mae":2.6216357197852242,"gain":-0.0,"hashError":4.9992276249448615,"coverage":85.18518518518519,"width":9.364351259850812},"rolling":{"count":27,"mae":2.6216357197852242,"gain":-0.0,"hashError":4.9992276249448615,"coverage":85.18518518518519,"width":9.364351259850812},"expanding":{"count":27,"mae":2.6216357197852242,"gain":-0.0,"hashError":4.9992276249448615,"coverage":85.18518518518519,"width":9.364351259850812},"ensemble":{"count":27,"mae":2.6216357197852242,"gain":-0.0,"hashError":4.9992276249448615,"coverage":85.18518518518519,"width":9.364351259850812}},"2019":{"flat":{"count":27,"mae":4.298428191138061,"gain":-2.2724680585966284,"hashError":null,"coverage":92.5925925925926,"width":16.679401311465828},"pace":{"count":27,"mae":2.025960132541432,"gain":-0.0,"hashError":3.8668025173760467,"coverage":85.18518518518519,"width":7.962128120888357},"rolling":{"count":27,"mae":2.025960132541432,"gain":-0.0,"hashError":3.8668025173760467,"coverage":85.18518518518519,"width":7.962128120888357},"expanding":{"count":27,"mae":2.025960132541432,"gain":-0.0,"hashError":3.8668025173760467,"coverage":85.18518518518519,"width":7.962128120888357},"ensemble":{"count":27,"mae":2.025960132541432,"gain":-0.0,"hashError":3.8668025173760467,"coverage":85.18518518518519,"width":7.962128120888357}},"2020":{"flat":{"count":26,"mae":5.64429192346264,"gain":-2.83850860118623,"hashError":null,"coverage":73.07692307692308,"width":15.711656514959813},"pace":{"count":26,"mae":2.805783322276409,"gain":-0.0,"hashError":5.803131772920462,"coverage":80.76923076923077,"width":8.138500266892374},"rolling":{"count":26,"mae":2.805783322276409,"gain":-0.0,"hashError":5.803131772920462,"coverage":80.76923076923077,"width":8.138500266892374},"expanding":{"count":26,"mae":2.805783322276409,"gain":-0.0,"hashError":5.803131772920462,"coverage":80.76923076923077,"width":8.138500266892374},"ensemble":{"count":26,"mae":2.805783322276409,"gain":-0.0,"hashError":5.803131772920462,"coverage":80.76923076923077,"width":8.138500266892374}},"2021":{"flat":{"count":26,"mae":6.840428458473568,"gain":-4.272019994572816,"hashError":null,"coverage":76.92307692307692,"width":17.51039108142533},"pace":{"count":26,"mae":2.5684084639007514,"gain":-0.0,"hashError":5.400307844273731,"coverage":76.92307692307692,"width":9.127850054396275},"rolling":{"count":26,"mae":2.5684084639007514,"gain":-0.0,"hashError":5.400307844273731,"coverage":76.92307692307692,"width":9.127850054396275},"expanding":{"count":26,"mae":2.5684084639007514,"gain":-0.0,"hashError":5.400307844273731,"coverage":76.92307692307692,"width":9.127850054396275},"ensemble":{"count":26,"mae":2.5684084639007514,"gain":-0.0,"hashError":5.400307844273731,"coverage":76.92307692307692,"width":9.127850054396275}},"2022":{"flat":{"count":27,"mae":3.5511058490963388,"gain":-1.0289272183964842,"hashError":null,"coverage":92.5925925925926,"width":16.43687865771483},"pace":{"count":27,"mae":2.522178630699855,"gain":-0.0,"hashError":4.997282354913148,"coverage":92.5925925925926,"width":9.143464168248217},"rolling":{"count":27,"mae":2.522178630699855,"gain":-0.0,"hashError":4.997282354913148,"coverage":92.5925925925926,"width":9.143464168248217},"expanding":{"count":27,"mae":2.522178630699855,"gain":-0.0,"hashError":4.997282354913148,"coverage":92.5925925925926,"width":9.143464168248217},"ensemble":{"count":27,"mae":2.522178630699855,"gain":-0.0,"hashError":4.997282354913148,"coverage":92.5925925925926,"width":9.143464168248217}},"2023":{"flat":{"count":27,"mae":3.805129787845044,"gain":-1.4987281867436233,"hashError":null,"coverage":92.5925925925926,"width":14.59244674310131},"pace":{"count":27,"mae":2.306401601101421,"gain":-0.0,"hashError":4.486207682954176,"coverage":100.0,"width":8.947349375155467},"rolling":{"count":27,"mae":2.2723420494899935,"gain":0.03405955161142683,"hashError":4.412212202493321,"coverage":100.0,"width":9.053754392918467},"expanding":{"count":27,"mae":2.306401601101421,"gain":-0.0,"hashError":4.486207682954176,"coverage":100.0,"width":8.947349375155467},"ensemble":{"count":27,"mae":2.2893656094236383,"gain":0.017035991677782057,"hashError":4.449209942723748,"coverage":100.0,"width":8.976977982929723}},"2024":{"flat":{"count":26,"mae":3.8152325776823983,"gain":-2.023014821037888,"hashError":null,"coverage":88.46153846153847,"width":13.719952942110805},"pace":{"count":26,"mae":1.79221775664451,"gain":-0.0,"hashError":3.5452994535353946,"coverage":88.46153846153847,"width":9.170051793524914},"rolling":{"count":26,"mae":1.6901556282530512,"gain":0.10206212839145866,"hashError":3.3472828489963393,"coverage":100.0,"width":9.389690815271983},"expanding":{"count":26,"mae":1.79221775664451,"gain":-0.0,"hashError":3.5452994535353946,"coverage":88.46153846153847,"width":9.170051793524914},"ensemble":{"count":26,"mae":1.7011889620415597,"gain":0.0910287946029503,"hashError":3.370559635678507,"coverage":92.3076923076923,"width":9.185642720754917}},"2025":{"flat":{"count":26,"mae":3.1026741673383857,"gain":-1.1298347883606161,"hashError":null,"coverage":96.15384615384616,"width":12.305868010380921},"pace":{"count":26,"mae":1.9728393789777694,"gain":-0.0,"hashError":3.9396269892899953,"coverage":88.46153846153847,"width":7.892457805294168},"rolling":{"count":26,"mae":1.8238598378102604,"gain":0.14897954116750906,"hashError":3.6458761586658577,"coverage":92.3076923076923,"width":8.027535529721735},"expanding":{"count":26,"mae":1.9728393789777694,"gain":-0.0,"hashError":3.9396269892899953,"coverage":88.46153846153847,"width":7.892457805294168},"ensemble":{"count":26,"mae":1.8918822837950984,"gain":0.08095709518267105,"hashError":3.7806603798078076,"coverage":88.46153846153847,"width":7.922765179057162}},"2026":{"flat":{"count":24,"mae":4.624853330193175,"gain":-2.5929279151502507,"hashError":null,"coverage":66.66666666666667,"width":10.196761958559408},"pace":{"count":24,"mae":2.0319254150429247,"gain":-0.0,"hashError":4.140594753774681,"coverage":83.33333333333333,"width":6.625002535411589},"rolling":{"count":24,"mae":1.9893402457292295,"gain":0.04258516931369508,"hashError":4.0344632922741415,"coverage":79.16666666666667,"width":6.214176683297901},"expanding":{"count":24,"mae":2.0319254150429247,"gain":-0.0,"hashError":4.140594753774681,"coverage":83.33333333333333,"width":6.625002535411589},"ensemble":{"count":24,"mae":1.9908535410852963,"gain":0.0410718739576284,"hashError":4.052420472455701,"coverage":75.0,"width":6.366432943486205}}},"annual":[{"year":2016,"rolling":-0.0,"ensemble":-0.0},{"year":2017,"rolling":-0.0,"ensemble":-0.0},{"year":2018,"rolling":-0.0,"ensemble":-0.0},{"year":2019,"rolling":-0.0,"ensemble":-0.0},{"year":2020,"rolling":-0.0,"ensemble":-0.0},{"year":2021,"rolling":-0.0,"ensemble":-0.0},{"year":2022,"rolling":-0.0,"ensemble":-0.0},{"year":2023,"rolling":0.03405955161142683,"ensemble":0.017035991677782057},{"year":2024,"rolling":0.10206212839145866,"ensemble":0.0910287946029503},{"year":2025,"rolling":0.14897954116750906,"ensemble":0.08095709518267105},{"year":2026,"rolling":0.04258516931369508,"ensemble":0.0410718739576284}],"last_year":2026,"scatter":[{"date":"2016-01-07T03:36:28Z","year":2016,"height":392112,"forecast":4.46709880299041,"actual":9.120069217760651},{"date":"2016-01-20T06:19:28Z","year":2016,"height":394128,"forecast":0.2502807181337552,"actual":5.892181294810639},{"date":"2016-02-01T13:35:10Z","year":2016,"height":396144,"forecast":15.70586273825747,"actual":20.063681528356692},{"date":"2016-02-13T00:53:47Z","year":2016,"height":398160,"forecast":19.474871441952946,"actual":13.44413309585124},{"date":"2016-02-26T21:21:12Z","year":2016,"height":400176,"forecast":-4.920568489722655,"actual":-3.0976817406293433},{"date":"2016-03-11T14:09:45Z","year":2016,"height":402192,"forecast":5.892460100345742,"actual":4.462384731106228},{"date":"2016-03-25T10:39:51Z","year":2016,"height":404208,"forecast":-0.855738205135792,"actual":0.8185523086185365},{"date":"2016-04-07T23:21:39Z","year":2016,"height":406224,"forecast":4.539754929727469,"actual":7.088215237740991},{"date":"2016-04-21T03:43:55Z","year":2016,"height":408240,"forecast":2.926951279584089,"actual":-0.010661562340386066},{"date":"2016-05-04T23:09:47Z","year":2016,"height":410256,"forecast":5.920850480469997,"actual":8.729221594983528},{"date":"2016-05-18T08:28:43Z","year":2016,"height":412272,"forecast":-1.650740791804095,"actual":2.6034088834551383},{"date":"2016-06-01T06:00:24Z","year":2016,"height":414288,"forecast":-5.016302391630479,"actual":-1.630931649978229},{"date":"2016-06-14T19:02:28Z","year":2016,"height":416304,"forecast":4.828404527199703,"actual":6.830377127044196},{"date":"2016-06-28T07:02:47Z","year":2016,"height":418320,"forecast":-0.9700856669123015,"actual":1.8838420782974596},{"date":"2016-07-11T21:47:36Z","year":2016,"height":420336,"forecast":0.9350348097198147,"actual":0.04385016280854526},{"date":"2016-07-26T14:03:26Z","year":2016,"height":422352,"forecast":-7.98972795995867,"actual":-5.433113666420097},{"date":"2016-08-09T03:54:40Z","year":2016,"height":424368,"forecast":9.811209294311674,"actual":7.668545088149048},{"date":"2016-08-22T16:26:41Z","year":2016,"height":426384,"forecast":1.5871653820811904,"actual":1.5551089434082455},{"date":"2016-09-05T12:10:34Z","year":2016,"height":428400,"forecast":1.2598224894290855,"actual":2.2998088193813215},{"date":"2016-09-18T19:06:32Z","year":2016,"height":430416,"forecast":7.43133815265371,"actual":6.816690547290327},{"date":"2016-10-01T22:16:01Z","year":2016,"height":432432,"forecast":7.069939494738042,"actual":7.169816736269574},{"date":"2016-10-15T16:03:09Z","year":2016,"height":434448,"forecast":-2.9319885910504495,"actual":-1.8971258016148407},{"date":"2016-10-29T16:37:38Z","year":2016,"height":436464,"forecast":0.9038637065870159,"actual":0.3950585874005208},{"date":"2016-11-12T01:59:05Z","year":2016,"height":438480,"forecast":9.713886950453588,"actual":10.675009777082511},{"date":"2016-11-25T10:18:56Z","year":2016,"height":440496,"forecast":-1.017311325137038,"actual":1.7618287679137756},{"date":"2016-12-08T12:59:25Z","year":2016,"height":442512,"forecast":8.99228773932732,"actual":8.155816205746259},{"date":"2016-12-22T03:49:45Z","year":2016,"height":444528,"forecast":-1.332274422199764,"actual":2.4292925952869027},{"date":"2017-01-04T06:53:56Z","year":2017,"height":446544,"forecast":6.912057921009085,"actual":6.0472879778942445},{"date":"2017-01-17T01:42:22Z","year":2017,"height":448560,"forecast":14.323512432917829,"actual":16.640944117534783},{"date":"2017-01-29T13:37:58Z","year":2017,"height":450576,"forecast":5.8786506992482,"actual":7.43257890450606},{"date":"2017-02-11T18:32:19Z","year":2017,"height":452592,"forecast":3.1872509960159334,"actual":4.408013457715243},{"date":"2017-02-25T07:14:28Z","year":2017,"height":454608,"forecast":1.499441202036511,"actual":4.53501979115376},{"date":"2017-03-10T15:25:49Z","year":2017,"height":456624,"forecast":2.271270682100579,"actual":3.2415017857968076},{"date":"2017-03-24T01:16:24Z","year":2017,"height":458640,"forecast":4.614927723408213,"actual":5.0305787072348895},{"date":"2017-04-06T13:09:51Z","year":2017,"height":460656,"forecast":2.1714026623592897,"actual":4.237649524773235},{"date":"2017-04-20T06:59:09Z","year":2017,"height":462672,"forecast":-2.2702710339127963,"actual":0.2238384306680441},{"date":"2017-05-03T20:00:46Z","year":2017,"height":464688,"forecast":3.9612609763077344,"actual":7.279354051554643},{"date":"2017-05-16T18:23:22Z","year":2017,"height":466704,"forecast":5.906898651874037,"actual":6.420159449535223},{"date":"2017-05-29T16:45:14Z","year":2017,"height":468720,"forecast":9.675371205181005,"actual":13.900846842943126},{"date":"2017-06-11T01:43:09Z","year":2017,"height":470736,"forecast":8.347621963666052,"actual":4.852537384192956},{"date":"2017-06-24T22:42:02Z","year":2017,"height":472752,"forecast":0.41755516984873786,"actual":-0.4268292682926833},{"date":"2017-07-08T10:22:15Z","year":2017,"height":474768,"forecast":9.442776109442775,"actual":13.527756687954984},{"date":"2017-07-21T02:53:49Z","year":2017,"height":476784,"forecast":3.669236289557154,"actual":6.922939175073117},{"date":"2017-08-03T04:55:16Z","year":2017,"height":478800,"forecast":3.8482042126926297,"actual":7.3249794997950035},{"date":"2017-08-16T20:37:27Z","year":2017,"height":480816,"forecast":-4.5027407987470625,"actual":-3.7976555855489424},{"date":"2017-08-31T16:34:09Z","year":2017,"height":482832,"forecast":-7.95439074200136,"actual":3.8903330729533447},{"date":"2017-09-12T14:04:00Z","year":2017,"height":484848,"forecast":16.17745510808277,"actual":19.58073012372903},{"date":"2017-09-25T04:19:43Z","year":2017,"height":486864,"forecast":1.3738182834256873,"actual":1.8544802308352093},{"date":"2017-10-08T13:50:18Z","year":2017,"height":488880,"forecast":6.804930867899395,"actual":6.489170874302408},{"date":"2017-10-21T00:51:44Z","year":2017,"height":490896,"forecast":19.396355127213603,"actual":21.394439179789092},{"date":"2017-11-03T10:17:04Z","year":2017,"height":492912,"forecast":-9.342326533596545,"actual":-6.085853326011625},{"date":"2017-11-18T13:45:15Z","year":2017,"height":494928,"forecast":-11.77728404136249,"actual":-1.276778704153736},{"date":"2017-12-01T01:24:09Z","year":2017,"height":496944,"forecast":12.420141223940817,"actual":18.1065506811207},{"date":"2017-12-12T21:39:19Z","year":2017,"height":498960,"forecast":12.607528218387953,"actual":17.73895864202344},{"date":"2017-12-25T12:16:43Z","year":2017,"height":500976,"forecast":1.0401071625561364,"actual":3.0981159381448853},{"date":"2018-01-07T10:02:33Z","year":2018,"height":502992,"forecast":11.977072204549554,"actual":15.364589246212667},{"date":"2018-01-19T16:52:46Z","year":2018,"height":505008,"forecast":9.379452650156605,"actual":16.842698541404477},{"date":"2018-02-01T01:24:14Z","year":2018,"height":507024,"forecast":3.373403427552457,"actual":10.433686858801327},{"date":"2018-02-13T20:33:46Z","year":2018,"height":509040,"forecast":1.6054801097111326,"actual":4.616510296192011},{"date":"2018-02-26T22:39:16Z","year":2018,"height":511056,"forecast":6.177087601423681,"actual":9.417558080522026},{"date":"2018-03-11T21:07:47Z","year":2018,"height":513072,"forecast":4.545879247891138,"actual":5.2250680581060305},{"date":"2018-03-25T10:57:00Z","year":2018,"height":515088,"forecast":0.4812409395996031,"actual":1.4012293923558294},{"date":"2018-04-07T18:02:35Z","year":2018,"height":517104,"forecast":8.480124250662735,"actual":9.34920777310011},{"date":"2018-04-20T14:11:22Z","year":2018,"height":519120,"forecast":7.947591522850628,"actual":4.759760705907534},{"date":"2018-05-04T05:55:36Z","year":2018,"height":521136,"forecast":3.421229173737017,"actual":3.0287788579886676},{"date":"2018-05-17T20:14:56Z","year":2018,"height":523152,"forecast":3.534887896632033,"actual":3.935228801249968},{"date":"2018-05-30T20:22:22Z","year":2018,"height":525168,"forecast":11.295253983597874,"actual":14.714713990822181},{"date":"2018-06-12T22:25:41Z","year":2018,"height":527184,"forecast":-2.3488416252242184,"actual":2.7687172686239547},{"date":"2018-06-25T15:05:43Z","year":2018,"height":529200,"forecast":12.24311862546761,"actual":5.636228084662931},{"date":"2018-07-09T18:06:56Z","year":2018,"height":531216,"forecast":-1.4422529947949125,"actual":-3.449263294541527},{"date":"2018-07-23T07:38:52Z","year":2018,"height":533232,"forecast":13.722934186413305,"actual":14.883476711629818},{"date":"2018-08-04T22:10:30Z","year":2018,"height":535248,"forecast":6.483219959866249,"actual":7.393632110517245},{"date":"2018-08-18T00:23:40Z","year":2018,"height":537264,"forecast":5.905102527420114,"actual":5.288649668989853},{"date":"2018-08-31T04:06:18Z","year":2018,"height":539280,"forecast":8.257212150594984,"actual":4.340180996886978},{"date":"2018-09-13T20:24:20Z","year":2018,"height":541296,"forecast":4.2951074183637195,"actual":1.9009877955389332},{"date":"2018-09-27T16:14:12Z","year":2018,"height":543312,"forecast":3.1339590747366586,"actual":4.226908908678317},{"date":"2018-10-11T15:20:17Z","year":2018,"height":545328,"forecast":-4.2343208100036005,"actual":-3.6501338525188665},{"date":"2018-10-26T02:29:31Z","year":2018,"height":547344,"forecast":-3.3237979400087103,"actual":0.021615768995597584},{"date":"2018-11-09T07:46:27Z","year":2018,"height":549360,"forecast":-6.030259078583644,"actual":-7.392425754555321},{"date":"2018-11-24T21:20:12Z","year":2018,"height":551376,"forecast":-11.29225055367814,"actual":-15.133825537046896},{"date":"2018-12-11T10:42:20Z","year":2018,"height":553392,"forecast":-11.866466206630122,"actual":-9.56327143918565},{"date":"2018-12-25T10:24:35Z","year":2018,"height":555408,"forecast":8.536205034771571,"actual":10.02997463684574},{"date":"2019-01-07T09:19:54Z","year":2019,"height":557424,"forecast":5.054815161821602,"actual":4.723468091343386},{"date":"2019-01-21T09:43:58Z","year":2019,"height":559440,"forecast":-4.172012049463325,"actual":-1.1782228309437204},{"date":"2019-02-04T05:44:09Z","year":2019,"height":561456,"forecast":0.5590904177709577,"actual":4.245421279123862},{"date":"2019-02-17T17:50:09Z","year":2019,"height":563472,"forecast":-0.44878402395608363,"actual":0.1703734522875422},{"date":"2019-03-03T14:21:22Z","year":2019,"height":565488,"forecast":1.3833103070834074,"actual":-0.0486591428687011},{"date":"2019-03-17T13:17:01Z","year":2019,"height":567504,"forecast":2.1582039849453727,"actual":5.1141778956352635},{"date":"2019-03-31T00:15:02Z","year":2019,"height":569520,"forecast":0.14746984279812025,"actual":0.2156716301524364},{"date":"2019-04-13T22:54:19Z","year":2019,"height":571536,"forecast":0.5423647311348478,"actual":-0.6255749389802667},{"date":"2019-04-28T02:55:12Z","year":2019,"height":573552,"forecast":-0.5495248856612123,"actual":5.495634215888323},{"date":"2019-05-11T17:46:56Z","year":2019,"height":575568,"forecast":-5.169044924173127,"actual":0.03674625204586057},{"date":"2019-05-24T17:05:04Z","year":2019,"height":577584,"forecast":10.176892454529462,"actual":11.261586964205271},{"date":"2019-06-07T01:46:56Z","year":2019,"height":579600,"forecast":-1.7426537114983653,"actual":-0.6740432109055172},{"date":"2019-06-20T17:01:33Z","year":2019,"height":581616,"forecast":5.077087811604297,"actual":7.089832156161013},{"date":"2019-07-03T13:28:52Z","year":2019,"height":583632,"forecast":8.799303618562693,"actual":14.234246098101377},{"date":"2019-07-16T10:48:17Z","year":2019,"height":585648,"forecast":-0.8405003242625941,"actual":-0.5557368974508314},{"date":"2019-07-29T19:32:10Z","year":2019,"height":587664,"forecast":10.461461565740438,"actual":10.778611342824028},{"date":"2019-08-11T20:26:14Z","year":2019,"height":589680,"forecast":4.032385225831603,"actual":1.9843116601496513},{"date":"2019-08-25T13:37:08Z","year":2019,"height":591696,"forecast":4.535625557257994,"actual":5.779043543562823},{"date":"2019-09-07T19:27:52Z","year":2019,"height":593712,"forecast":4.477003657573064,"actual":10.384317133024235},{"date":"2019-09-20T07:34:05Z","year":2019,"height":595728,"forecast":7.429379861280383,"actual":7.310184634369721},{"date":"2019-10-03T22:30:00Z","year":2019,"height":597744,"forecast":-1.094910486073486,"actual":1.9457349253495515},{"date":"2019-10-17T11:51:19Z","year":2019,"height":599760,"forecast":1.4343101405984493,"actual":5.253563621923929},{"date":"2019-10-31T11:05:04Z","year":2019,"height":601776,"forecast":-7.325527086731054,"actual":-7.095469361664275},{"date":"2019-11-14T20:35:14Z","year":2019,"height":603792,"forecast":1.8211626429256,"actual":1.9908065766172545},{"date":"2019-11-28T21:15:56Z","year":2019,"height":605808,"forecast":-2.343933506133866,"actual":-0.7430210885635891},{"date":"2019-12-12T19:00:24Z","year":2019,"height":607824,"forecast":0.6690044342625878,"actual":0.5572121702213773},{"date":"2019-12-26T10:34:15Z","year":2019,"height":609840,"forecast":4.863836715945924,"actual":6.5658900463638314},{"date":"2020-01-08T05:56:57Z","year":2020,"height":611856,"forecast":10.550902927723605,"actual":7.084564265894255},{"date":"2020-01-21T13:53:18Z","year":2020,"height":613872,"forecast":6.262220092321558,"actual":4.6678007852751335},{"date":"2020-02-04T04:13:45Z","year":2020,"height":615888,"forecast":2.806461956446782,"actual":0.5214426101291414},{"date":"2020-02-18T07:20:54Z","year":2020,"height":617904,"forecast":-0.05441548836637722,"actual":-0.3848543363277668},{"date":"2020-03-03T01:57:49Z","year":2020,"height":619920,"forecast":4.085925286387027,"actual":6.883298800333448},{"date":"2020-03-17T08:14:41Z","year":2020,"height":621936,"forecast":-11.140587573000094,"actual":-15.951259871678547},{"date":"2020-04-01T18:29:45Z","year":2020,"height":623952,"forecast":5.293631822621769,"actual":5.769549859440759},{"date":"2020-04-14T17:30:10Z","year":2020,"height":625968,"forecast":10.1456202766548,"actual":8.450018211059685},{"date":"2020-04-28T11:12:13Z","year":2020,"height":627984,"forecast":-2.3415731248405347,"actual":0.9158364625140081},{"date":"2020-05-11T19:23:43Z","year":2020,"height":630000,"forecast":5.509732974203851,"actual":-6.002954330967136},{"date":"2020-05-28T07:14:11Z","year":2020,"height":632016,"forecast":-14.730781449650188,"actual":-9.285817976081024},{"date":"2020-06-10T11:09:00Z","year":2020,"height":634032,"forecast":17.8411140509092,"actual":14.945671241269665},{"date":"2020-06-23T20:47:55Z","year":2020,"height":636048,"forecast":-2.246784989535633,"actual":-0.0033371410968929816},{"date":"2020-07-07T01:05:00Z","year":2020,"height":638064,"forecast":10.748949526078476,"actual":9.894258753391094},{"date":"2020-07-20T23:22:45Z","year":2020,"height":640080,"forecast":-6.3754279793038044,"actual":-2.8732199352637267},{"date":"2020-08-03T20:54:46Z","year":2020,"height":642096,"forecast":0.6270672863509352,"actual":0.5949865310337588},{"date":"2020-08-17T09:17:36Z","year":2020,"height":644112,"forecast":6.863474721213669,"actual":3.6004119542890622},{"date":"2020-08-31T10:24:12Z","year":2020,"height":646128,"forecast":-1.0291777788035583,"actual":-1.2074001214922858},{"date":"2020-09-13T20:04:46Z","year":2020,"height":648144,"forecast":11.11608005809488,"actual":11.349353436992837},{"date":"2020-09-27T02:35:36Z","year":2020,"height":650160,"forecast":0.2481405205912557,"actual":-0.0857857240001203},{"date":"2020-10-11T01:17:11Z","year":2020,"height":652176,"forecast":1.2824139856553618,"actual":3.623409934023236},{"date":"2020-10-25T03:16:06Z","year":2020,"height":654192,"forecast":-6.207161616808666,"actual":-16.049919776338427},{"date":"2020-11-09T22:41:23Z","year":2020,"height":656208,"forecast":6.233823991492038,"actual":4.819109307106362},{"date":"2020-11-22T21:03:50Z","year":2020,"height":658224,"forecast":13.546239640910152,"actual":8.867257519456807},{"date":"2020-12-06T21:44:12Z","year":2020,"height":660240,"forecast":-4.520137592254536,"actual":-2.542058950343007},{"date":"2020-12-20T20:59:03Z","year":2020,"height":662256,"forecast":1.1096272417939534,"actual":-0.3780121742304354},{"date":"2021-01-03T09:08:06Z","year":2021,"height":664272,"forecast":9.7903530057742,"actual":10.79499562636781},{"date":"2021-01-16T05:47:07Z","year":2021,"height":666288,"forecast":6.130058783496994,"actual":1.0487138298148624},{"date":"2021-01-30T05:11:18Z","year":2021,"height":668304,"forecast":4.244888352799281,"actual":2.93353133449763},{"date":"2021-02-12T21:38:14Z","year":2021,"height":670320,"forecast":2.97990422377461,"actual":1.35174762666892},{"date":"2021-02-26T23:16:32Z","year":2021,"height":672336,"forecast":-0.6982858024965677,"actual":-1.2698187534591288},{"date":"2021-03-12T23:02:38Z","year":2021,"height":674352,"forecast":2.1353509179241836,"actual":1.94551883465639},{"date":"2021-03-26T09:44:15Z","year":2021,"height":676368,"forecast":6.634990817037201,"actual":5.816826715634638},{"date":"2021-04-09T01:42:26Z","year":2021,"height":678384,"forecast":0.22452135215658142,"actual":1.9213092874574844},{"date":"2021-04-24T10:01:08Z","year":2021,"height":680400,"forecast":-18.53405944038101,"actual":-12.60765857609698},{"date":"2021-05-07T17:11:55Z","year":2021,"height":682416,"forecast":19.421514618236735,"actual":21.53270449388924},{"date":"2021-05-21T15:43:09Z","year":2021,"height":684432,"forecast":-15.423863114377578,"actual":-15.965340462408617},{"date":"2021-06-06T02:20:42Z","year":2021,"height":686448,"forecast":-0.5620826785724398,"actual":-5.297196015270689},{"date":"2021-06-22T07:33:00Z","year":2021,"height":688464,"forecast":-17.374783154485073,"actual":-27.942726866422383},{"date":"2021-07-10T18:56:27Z","year":2021,"height":690480,"forecast":-6.813157151968396,"actual":-4.807005268478958},{"date":"2021-07-24T22:00:50Z","year":2021,"height":692496,"forecast":0.9656861130984185,"actual":6.025546923257075},{"date":"2021-08-06T18:14:28Z","year":2021,"height":694512,"forecast":6.617768427120585,"actual":7.309730199704334},{"date":"2021-08-19T13:35:54Z","year":2021,"height":696528,"forecast":10.79847958483846,"actual":13.235580595874708},{"date":"2021-09-01T12:40:11Z","year":2021,"height":698544,"forecast":1.2661165624060278,"actual":4.542278127183796},{"date":"2021-09-14T19:33:24Z","year":2021,"height":700560,"forecast":3.0907676284492203,"actual":3.1630701543893025},{"date":"2021-09-28T11:22:47Z","year":2021,"height":702576,"forecast":1.990575986622356,"actual":4.71323718135368},{"date":"2021-10-11T23:10:44Z","year":2021,"height":704592,"forecast":0.29430183622281003,"actual":0.9521673619760085},{"date":"2021-10-25T10:45:34Z","year":2021,"height":706608,"forecast":6.16225487419948,"actual":7.8520494608782965},{"date":"2021-11-07T12:51:12Z","year":2021,"height":708624,"forecast":4.489553044523786,"actual":4.685291304978456},{"date":"2021-11-21T02:13:37Z","year":2021,"height":710640,"forecast":1.8876005981409483,"actual":-1.4928409262902953},{"date":"2021-12-05T05:17:48Z","year":2021,"height":712656,"forecast":3.2488298361770696,"actual":8.325824141951909},{"date":"2021-12-18T15:18:51Z","year":2021,"height":714672,"forecast":-3.0092118470383067,"actual":0.3184298513511541},{"date":"2022-01-01T11:32:59Z","year":2022,"height":716688,"forecast":-1.4140981735159763,"actual":0.41010734929809445},{"date":"2022-01-14T22:57:07Z","year":2022,"height":718704,"forecast":5.585664762462761,"actual":9.319392447772223},{"date":"2022-01-28T07:55:28Z","year":2022,"height":720720,"forecast":-2.7229350373455197,"actual":0.17768157378414973},{"date":"2022-02-11T07:28:36Z","year":2022,"height":722736,"forecast":-2.788663056473728,"actual":4.783072761895513},{"date":"2022-02-24T14:42:43Z","year":2022,"height":724752,"forecast":-1.971782421753665,"actual":-1.4903928728782545},{"date":"2022-03-10T23:32:23Z","year":2022,"height":726768,"forecast":-4.048546444140633,"actual":-0.35434922373559496},{"date":"2022-03-24T09:08:00Z","year":2022,"height":728784,"forecast":5.405032314739278,"actual":4.132372290092068},{"date":"2022-04-07T05:01:45Z","year":2022,"height":730800,"forecast":-0.3089895885958094,"actual":-1.2636011561843463},{"date":"2022-04-21T07:09:39Z","year":2022,"height":732816,"forecast":1.0117731068667979,"actual":5.556874621441543},{"date":"2022-05-04T05:27:25Z","year":2022,"height":734832,"forecast":6.305438511543571,"actual":4.889151670602754},{"date":"2022-05-17T23:59:23Z","year":2022,"height":736848,"forecast":-0.12943483505941655,"actual":-4.331660702245732},{"date":"2022-06-01T13:42:54Z","year":2022,"height":738864,"forecast":0.8519402399555398,"actual":1.290693283863864},{"date":"2022-06-15T09:28:50Z","year":2022,"height":740880,"forecast":1.0383664803357284,"actual":-2.3548459491519957},{"date":"2022-06-29T20:04:12Z","year":2022,"height":742896,"forecast":-0.4051995823474708,"actual":-1.4114556911012377},{"date":"2022-07-14T05:59:36Z","year":2022,"height":744912,"forecast":-3.1867608965404304,"actual":-5.008887340943624},{"date":"2022-07-28T10:55:51Z","year":2022,"height":746928,"forecast":4.60380748085345,"actual":1.7409021899504884},{"date":"2022-08-11T06:36:17Z","year":2022,"height":748944,"forecast":3.9523677211923847,"actual":0.6280047707459824},{"date":"2022-08-24T21:21:39Z","year":2022,"height":750960,"forecast":8.983584589614747,"actual":9.26030415390402},{"date":"2022-09-07T03:54:39Z","year":2022,"height":752976,"forecast":1.7276105060858526,"actual":3.448707169113807},{"date":"2022-09-20T20:26:30Z","year":2022,"height":754992,"forecast":-0.5167413838990997,"actual":-2.1370064229198626},{"date":"2022-10-04T09:59:10Z","year":2022,"height":757008,"forecast":11.281674845906164,"actual":13.552843425314954},{"date":"2022-10-17T03:56:57Z","year":2022,"height":759024,"forecast":4.415677610785007,"actual":3.4396547764773633},{"date":"2022-10-31T02:34:11Z","year":2022,"height":761040,"forecast":-1.5391118844683027,"actual":-0.19949061138591073},{"date":"2022-11-13T20:57:39Z","year":2022,"height":763056,"forecast":2.2309240711613887,"actual":0.5121980044910046},{"date":"2022-11-28T17:42:48Z","year":2022,"height":765072,"forecast":-9.862524465372925,"actual":-7.323751745032226},{"date":"2022-12-12T16:06:23Z","year":2022,"height":767088,"forecast":6.203790964617917,"actual":3.269838348516907},{"date":"2022-12-27T11:50:26Z","year":2022,"height":769104,"forecast":-10.850720555661898,"actual":-3.5926173727576227},{"date":"2023-01-09T13:18:05Z","year":2023,"height":771120,"forecast":9.167103829546841,"actual":10.256723766205722},{"date":"2023-01-22T20:12:28Z","year":2023,"height":773136,"forecast":0.59427292276093,"actual":4.683340159737859},{"date":"2023-02-05T12:25:42Z","year":2023,"height":775152,"forecast":-3.2744095064966117,"actual":-0.49437801556792005},{"date":"2023-02-18T12:40:11Z","year":2023,"height":777168,"forecast":11.987305964295047,"actual":9.953530275340693},{"date":"2023-03-03T21:53:29Z","year":2023,"height":779184,"forecast":2.1176644437347125,"actual":1.1564078167313196},{"date":"2023-03-17T12:58:18Z","year":2023,"height":781200,"forecast":5.179341240042112,"actual":7.558089336956253},{"date":"2023-03-30T19:06:48Z","year":2023,"height":783216,"forecast":1.8229301339401038,"actual":2.229479597717554},{"date":"2023-04-13T15:52:42Z","year":2023,"height":785232,"forecast":-0.13144624574484842,"actual":1.7220298879531803},{"date":"2023-04-27T18:47:40Z","year":2023,"height":787248,"forecast":-4.579506368824882,"actual":-1.451112146297917},{"date":"2023-05-11T14:36:56Z","year":2023,"height":789264,"forecast":0.5184749198875238,"actual":3.2166475951026285},{"date":"2023-05-25T06:11:43Z","year":2023,"height":791280,"forecast":-0.5380768162096317,"actual":3.3998905680186375},{"date":"2023-06-07T21:56:40Z","year":2023,"height":793296,"forecast":-1.9066093793847494,"actual":2.1784229421196732},{"date":"2023-06-21T11:45:58Z","year":2023,"height":795312,"forecast":-0.12131759983899926,"actual":-3.255432126560176},{"date":"2023-07-05T17:43:05Z","year":2023,"height":797328,"forecast":2.9381673477924197,"actual":6.4466162425036},{"date":"2023-07-19T05:25:18Z","year":2023,"height":799344,"forecast":-1.5392229930966561,"actual":-2.9360536035448193},{"date":"2023-08-02T13:23:58Z","year":2023,"height":801360,"forecast":-0.3336217182083989,"actual":0.12013939578119359},{"date":"2023-08-16T01:25:50Z","year":2023,"height":803376,"forecast":6.548303535763145,"actual":6.165666092756372},{"date":"2023-08-30T02:23:24Z","year":2023,"height":805392,"forecast":-4.717263016359152,"actual":-2.6452059861325594},{"date":"2023-09-13T00:55:53Z","year":2023,"height":807408,"forecast":0.893563205454373,"actual":5.484249542488917},{"date":"2023-09-26T11:43:11Z","year":2023,"height":809424,"forecast":-1.3661519290444013,"actual":0.3530066157665823},{"date":"2023-10-09T23:08:04Z","year":2023,"height":811440,"forecast":5.186654856033401,"actual":6.470823724809671},{"date":"2023-10-23T08:00:24Z","year":2023,"height":813456,"forecast":2.037378381845567,"actual":2.347654715626657},{"date":"2023-11-05T17:57:05Z","year":2023,"height":815472,"forecast":5.863206194436477,"actual":3.546258441385408},{"date":"2023-11-19T11:49:04Z","year":2023,"height":817488,"forecast":2.6460320316717745,"actual":5.0699970527556815},{"date":"2023-12-03T03:58:59Z","year":2023,"height":819504,"forecast":-1.9566057567625195,"actual":-0.9592474887710756},{"date":"2023-12-16T22:39:21Z","year":2023,"height":821520,"forecast":3.0609674010732224,"actual":6.9833983269510735},{"date":"2023-12-30T09:23:08Z","year":2023,"height":823536,"forecast":-1.7435995780995306,"actual":1.6547028082330328},{"date":"2024-01-13T00:36:51Z","year":2024,"height":825552,"forecast":0.081809986378234,"actual":-3.8991892737021083},{"date":"2024-01-27T02:53:54Z","year":2024,"height":827568,"forecast":6.364407020276386,"actual":7.333505241141625},{"date":"2024-02-09T00:51:43Z","year":2024,"height":829584,"forecast":8.262950325696817,"actual":8.242325430967634},{"date":"2024-02-23T00:21:16Z","year":2024,"height":831600,"forecast":-4.587726046853735,"actual":-2.904940937599476},{"date":"2024-03-07T19:02:27Z","year":2024,"height":833616,"forecast":3.0370455734129997,"actual":5.792834160837734},{"date":"2024-03-21T07:18:09Z","year":2024,"height":835632,"forecast":-0.3776578863852742,"actual":-0.9778871328980143},{"date":"2024-04-04T06:49:30Z","year":2024,"height":837648,"forecast":1.6015823523755968,"actual":3.923588833366898},{"date":"2024-04-17T17:28:35Z","year":2024,"height":839664,"forecast":2.018107546403569,"actual":1.985948388267711},{"date":"2024-05-01T19:45:42Z","year":2024,"height":841680,"forecast":-2.3683842387502874,"actual":-5.624971827811587},{"date":"2024-05-16T11:54:34Z","year":2024,"height":843696,"forecast":-0.4134290369931404,"actual":1.4830198345897605},{"date":"2024-05-30T00:18:54Z","year":2024,"height":845712,"forecast":3.188531670545136,"actual":-0.7878589841339045},{"date":"2024-06-13T07:38:10Z","year":2024,"height":847728,"forecast":0.7761368781643574,"actual":-0.0494436455843239},{"date":"2024-06-27T23:33:32Z","year":2024,"height":849744,"forecast":-6.539793707790864,"actual":-4.995582753345252},{"date":"2024-07-12T00:59:18Z","year":2024,"height":851760,"forecast":1.256294563766014,"actual":3.2109275617588695},{"date":"2024-07-24T23:19:22Z","year":2024,"height":853776,"forecast":10.117598656015359,"actual":10.5045858031791},{"date":"2024-08-07T16:59:54Z","year":2024,"height":855792,"forecast":-3.723228059548933,"actual":-4.185700426670181},{"date":"2024-08-21T20:33:07Z","year":2024,"height":857808,"forecast":1.8177807826383008,"actual":2.9931464657978024},{"date":"2024-09-04T09:40:36Z","year":2024,"height":859824,"forecast":2.5716162028238454,"actual":3.5764523843015983},{"date":"2024-09-18T11:36:26Z","year":2024,"height":861840,"forecast":-3.908780636160447,"actual":-4.60461995590914},{"date":"2024-10-02T20:52:07Z","year":2024,"height":863856,"forecast":-0.5580681596141668,"actual":4.123315219289703},{"date":"2024-10-16T08:14:34Z","year":2024,"height":865872,"forecast":-0.6932743959245924,"actual":3.9360399983403127},{"date":"2024-10-29T07:10:34Z","year":2024,"height":867888,"forecast":5.937297392336349,"actual":6.244351870219744},{"date":"2024-11-11T22:14:53Z","year":2024,"height":869904,"forecast":0.15452879754520588,"actual":0.6321533138142099},{"date":"2024-11-25T13:55:57Z","year":2024,"height":871920,"forecast":3.609819997357122,"actual":1.593739965184482},{"date":"2024-12-09T11:11:10Z","year":2024,"height":873936,"forecast":2.317766275088484,"actual":4.429396745461167},{"date":"2024-12-22T23:02:08Z","year":2024,"height":875952,"forecast":1.3384366821078686,"actual":1.1605208655700139},{"date":"2025-01-05T17:36:13Z","year":2025,"height":877968,"forecast":2.422997445947339,"actual":0.6101467585579279},{"date":"2025-01-19T23:27:56Z","year":2025,"height":879984,"forecast":-1.7594117647058871,"actual":-2.124430066692451},{"date":"2025-02-02T16:20:53Z","year":2025,"height":882000,"forecast":6.369688809096341,"actual":5.607337814252289},{"date":"2025-02-16T08:11:01Z","year":2025,"height":884016,"forecast":0.7840715582252633,"actual":-3.152254050457648},{"date":"2025-03-02T18:35:56Z","year":2025,"height":886032,"forecast":1.0723178422783919,"actual":1.4299523957174376},{"date":"2025-03-16T11:59:30Z","year":2025,"height":888048,"forecast":2.2338660053329296,"actual":1.4338044845704223},{"date":"2025-03-30T03:44:28Z","year":2025,"height":890064,"forecast":4.2629528181783005,"actual":6.812987030096229},{"date":"2025-04-12T12:48:09Z","year":2025,"height":892080,"forecast":0.6050364479788017,"actual":1.4209745734403922},{"date":"2025-04-26T20:04:29Z","year":2025,"height":894096,"forecast":-5.420655230151961,"actual":-3.341706433511338},{"date":"2025-05-10T12:10:55Z","year":2025,"height":896112,"forecast":5.03252148316955,"actual":2.1342126957955454},{"date":"2025-05-24T09:39:10Z","year":2025,"height":898128,"forecast":2.4548624249959516,"actual":4.37604978384778},{"date":"2025-06-07T07:33:32Z","year":2025,"height":900144,"forecast":-3.8221410080706564,"actual":-0.4495490803431923},{"date":"2025-06-21T08:16:45Z","year":2025,"height":902160,"forecast":-3.3110037701844064,"actual":-7.4779036000963695},{"date":"2025-07-05T18:32:34Z","year":2025,"height":904176,"forecast":6.254631688157697,"actual":7.962433087359511},{"date":"2025-07-19T04:41:28Z","year":2025,"height":906192,"forecast":0.05479226881086596,"actual":1.0682016299760733},{"date":"2025-08-02T05:32:46Z","year":2025,"height":908208,"forecast":-2.1884473798181037,"actual":1.4223064238852112},{"date":"2025-08-16T01:43:47Z","year":2025,"height":910224,"forecast":-2.479830845975406,"actual":0.20390226753383978},{"date":"2025-08-29T11:35:22Z","year":2025,"height":912240,"forecast":5.264521286044177,"actual":4.888787279860773},{"date":"2025-09-11T16:52:15Z","year":2025,"height":914256,"forecast":7.391714120526194,"actual":4.633002037162792},{"date":"2025-09-25T03:15:25Z","year":2025,"height":916272,"forecast":6.678520567340862,"actual":5.969319334052914},{"date":"2025-10-09T08:55:29Z","year":2025,"height":918288,"forecast":-6.414435924514439,"actual":-2.7336573105647854},{"date":"2025-10-22T19:57:22Z","year":2025,"height":920304,"forecast":5.825365295266316,"actual":6.309452340889687},{"date":"2025-11-05T11:56:43Z","year":2025,"height":922320,"forecast":-0.8559117430085195,"actual":-2.3732479239239934},{"date":"2025-11-19T20:27:14Z","year":2025,"height":924336,"forecast":-0.9857128845587981,"actual":-1.950595700595703},{"date":"2025-12-04T03:53:02Z","year":2025,"height":926352,"forecast":-1.3296916552864246,"actual":-0.7407169368703559},{"date":"2025-12-18T06:37:09Z","year":2025,"height":928368,"forecast":-1.4442033919777053,"actual":0.04259731074336415},{"date":"2026-01-01T06:47:08Z","year":2026,"height":930384,"forecast":-1.4424676415139226,"actual":-1.2045609744477437},{"date":"2026-01-15T16:48:44Z","year":2026,"height":932400,"forecast":-4.158231990380667,"actual":-3.280111205830627},{"date":"2026-01-31T02:09:50Z","year":2026,"height":934416,"forecast":-13.137829129503743,"actual":-11.15531052552573},{"date":"2026-02-13T20:41:13Z","year":2026,"height":936432,"forecast":9.753321251516468,"actual":14.725199026200219},{"date":"2026-02-26T15:53:11Z","year":2026,"height":938448,"forecast":1.6001908776394735,"actual":0.4458248152225286},{"date":"2026-03-13T02:28:35Z","year":2026,"height":940464,"forecast":-4.286703392636748,"actual":-7.755688205812595},{"date":"2026-03-27T14:23:46Z","year":2026,"height":942480,"forecast":4.016627813110629,"actual":3.866957962935058},{"date":"2026-04-10T18:08:05Z","year":2026,"height":944496,"forecast":-4.131157012855702,"actual":-2.426474371696763},{"date":"2026-04-24T23:40:34Z","year":2026,"height":946512,"forecast":-2.7743830535365888,"actual":-2.3030851430541177},{"date":"2026-05-09T00:21:27Z","year":2026,"height":948528,"forecast":0.9401889076556147,"actual":3.1214591988625084},{"date":"2026-05-22T17:20:23Z","year":2026,"height":950544,"forecast":-0.618955797282772,"actual":1.7190077664198444},{"date":"2026-06-06T02:09:51Z","year":2026,"height":952560,"forecast":-7.230060728037624,"actual":-10.091364095062005},{"date":"2026-06-20T16:40:14Z","year":2026,"height":954576,"forecast":4.138719028374349,"actual":7.1534319346270525},{"date":"2026-07-04T04:05:59Z","year":2026,"height":956592,"forecast":-1.0065016703186158,"actual":-5.004377710216268},{"date":"2026-07-18T21:11:15Z","year":2026,"height":958608,"forecast":-0.4782161234991422,"actual":-0.738373525305891},{"date":"2026-08-01T21:47:06Z","year":2026,"height":960624,"forecast":0.5857613865543287,"actual":0.988935805557678},{"date":"2026-08-15T23:29:39Z","year":2026,"height":962640,"forecast":-1.8863191011845415,"actual":-1.3121909633418638},{"date":"2026-08-30T01:29:18Z","year":2026,"height":964656,"forecast":-0.29783154158421477,"actual":1.3065347465004873},{"date":"2026-09-12T11:36:01Z","year":2026,"height":966672,"forecast":4.818945538818076,"actual":4.16339808131041},{"date":"2026-09-26T13:32:21Z","year":2026,"height":968688,"forecast":-3.076193332821797,"actual":-0.030937032347189142},{"date":"2026-10-10T01:23:41Z","year":2026,"height":970704,"forecast":3.1250927437305176,"actual":5.92368483222705},{"date":"2026-10-23T05:39:29Z","year":2026,"height":972720,"forecast":3.7181361893846576,"actual":5.539201492777401},{"date":"2026-11-06T00:14:46Z","year":2026,"height":974736,"forecast":-2.415822933835654,"actual":-9.126656385443543},{"date":"2026-11-20T16:03:22Z","year":2026,"height":976752,"forecast":7.155220350399039,"actual":7.61371412391163}],"power":[{"date":"2026-01-01T06:47:08Z","height":930384,"outcome_height":931392,"point":62.15782074099421,"low":60.23560680131611,"high":64.11154638460144,"actual":62.00814014733074},{"date":"2026-01-15T16:48:44Z","height":932400,"outcome_height":933408,"point":64.69845187028186,"low":62.70779844863263,"high":66.72209410698188,"actual":64.11105401422755},{"date":"2026-01-31T02:09:50Z","height":934416,"outcome_height":935424,"point":73.80779615767538,"low":71.58031258618367,"high":76.07220750720906,"actual":72.16081725700346},{"date":"2026-02-13T20:41:13Z","height":936432,"outcome_height":937440,"point":65.74818550742162,"low":63.67776808520177,"high":67.853068855814,"actual":62.898838153703096},{"date":"2026-02-26T15:53:11Z","height":938448,"outcome_height":939456,"point":61.90818896143049,"low":59.98302079950903,"high":63.864376456907195,"actual":62.61966415170579},{"date":"2026-03-13T02:28:35Z","height":940464,"outcome_height":941472,"point":65.42420580140005,"low":63.41139571292566,"high":67.4695123345514,"actual":67.88458055974316},{"date":"2026-03-27T14:23:46Z","height":942480,"outcome_height":943488,"point":65.26320068913707,"low":63.22577208196802,"high":67.33361811135693,"actual":65.35724343055061},{"date":"2026-04-10T18:08:05Z","height":944496,"outcome_height":945504,"point":68.17360196921831,"low":66.07561180606045,"high":70.30556568817481,"actual":66.98255803477126},{"date":"2026-04-24T23:40:34Z","height":946512,"outcome_height":947520,"point":68.89393982622371,"low":66.76837692212781,"high":71.05396865649209,"actual":68.56158982384595},{"date":"2026-05-09T00:21:27Z","height":948528,"outcome_height":949536,"point":67.9229854489068,"low":65.81367076714939,"high":70.06725842721062,"actual":66.48624869788716},{"date":"2026-05-22T17:20:23Z","height":950544,"outcome_height":951552,"point":66.90033218233113,"low":64.82843764898959,"high":69.0062002714713,"actual":65.36265950466344},{"date":"2026-06-06T02:09:51Z","height":952560,"outcome_height":953568,"point":70.45672339295994,"low":68.30211063680437,"high":72.64678681603579,"actual":72.69897807566845},{"date":"2026-06-20T16:40:14Z","height":954576,"outcome_height":955584,"point":69.8097487216646,"low":67.63002507644048,"high":72.02541540418288,"actual":67.84568330020561},{"date":"2026-07-04T04:05:59Z","height":956592,"outcome_height":957600,"point":68.53549419402964,"low":66.41436262329879,"high":70.69158406130687,"actual":71.41979984429456},{"date":"2026-07-18T21:11:15Z","height":958608,"outcome_height":959616,"point":71.76298199489794,"low":69.53992975677126,"high":74.0224696406927,"actual":71.95106747772506},{"date":"2026-08-01T21:47:06Z","height":960624,"outcome_height":961632,"point":71.53206028954214,"low":69.31196227365884,"high":73.78859371309356,"actual":71.24648547268421},{"date":"2026-08-15T23:29:39Z","height":962640,"outcome_height":963648,"point":72.61625985285443,"low":70.37203568865036,"high":74.89691942472658,"actual":72.19380607205427},{"date":"2026-08-30T01:29:18Z","height":964656,"outcome_height":965664,"point":72.40946429581939,"low":70.16573250198921,"high":74.69061623806543,"actual":71.26273369502269},{"date":"2026-09-12T11:36:01Z","height":966672,"outcome_height":967680,"point":67.98650122713899,"low":65.861430693417,"high":70.14653005740738,"actual":68.41437108205196},{"date":"2026-09-26T13:32:21Z","height":968688,"outcome_height":969696,"point":70.5857244309199,"low":68.40944737831305,"high":72.79745215044704,"actual":68.43554300812936},{"date":"2026-10-10T01:23:41Z","height":970704,"outcome_height":971712,"point":66.36167899329224,"low":64.29273868219404,"high":68.46410048981515,"actual":64.60834809185944},{"date":"2026-10-23T05:39:29Z","height":972720,"outcome_height":973728,"point":62.292237853067,"low":60.3488519873115,"high":64.2681201634994,"actual":61.21739332685866},{"date":"2026-11-06T00:14:46Z","height":974736,"outcome_height":975744,"point":62.73290933770117,"low":60.79641665718019,"high":64.7014060925252,"actual":67.36562218565997},{"date":"2026-11-20T16:03:22Z","height":976752,"outcome_height":977760,"point":62.86732644977395,"low":60.89489073195878,"high":64.87176624189216,"actual":62.59947696637619}],"july":{"height":688464,"forecast":-17.374783154485073,"actual":-27.942726866422383,"realisedMinutes":15.662380006620323,"projectedMinutes":12.108862433862434},"energy_mwh":0.084,"tariffs":[50,65,80],"assumptions":[["Rig","Antminer S21"],["Nominal hash rate and wall draw","200 TH/s \u00b7 3.5 kW"],["BTC price scenario","\u20ac60,000/BTC"],["Subsidy at 2026 adjustments","3.125 BTC/block"],["Assumed fees","0.10 BTC/block"],["Pool fee and uptime","2% \u00b7 100%"]]}</script>
+<script>
+  const data = JSON.parse(document.getElementById("snapshot-data").textContent);
+  const byId = id => document.getElementById(id);
+  const euro = new Intl.NumberFormat("en-IE", { style: "currency", currency: "EUR", minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const monthDay = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+  const fullDate = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  const whole = new Intl.NumberFormat("en-GB");
+  const theme = getComputedStyle(document.documentElement);
+  const colour = name => theme.getPropertyValue(name).trim();
+  const colors = {
+    blue: colour("--blue"), orange: colour("--orange"), sky: colour("--light-blue"),
+    ink: colour("--ink"), muted: colour("--muted"), grid: colour("--grid")
+  };
+  const layouts = {
+    forecast: byId("forecast-page"),
+    power: byId("power-page")
+  };
+  const yearPicker = byId("year-picker");
+  const epochPicker = byId("epoch-picker");
+  const forecastCanvas = byId("scatter-chart");
+  const powerCanvas = byId("power-chart");
+  const state = { page: "forecast", year: "all", epoch: String(data.power.at(-1).height) };
+  let scatterMarks = [];
+  let powerMarks = [];
+
+  function setValueWithUnit(id, value, unit) {
+    byId(id).replaceChildren(document.createTextNode(value + " "));
+    const suffix = document.createElement("span");
+    suffix.className = "unit";
+    suffix.textContent = unit;
+    byId(id).append(suffix);
+  }
+
+  function populateOptions() {
+    for (const year of data.annual.map(row => row.year)) {
+      yearPicker.add(new Option(year === data.last_year ? year + " (partial)" : String(year), String(year)));
+    }
+    for (const row of data.power) {
+      epochPicker.add(new Option(fullDate.format(new Date(row.date)) + " · " + whole.format(row.height), String(row.height)));
+    }
+    epochPicker.value = state.epoch;
+  }
+
+  function drawLine(ctx, points, color, width, dash = []) {
+    ctx.beginPath();
+    points.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.setLineDash(dash);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  function frame(canvas, options) {
+    const width = canvas.clientWidth;
+    const height = canvas.clientHeight;
+    const ratio = window.devicePixelRatio || 1;
+    canvas.width = Math.round(width * ratio);
+    canvas.height = Math.round(height * ratio);
+    const ctx = canvas.getContext("2d");
+    ctx.scale(ratio, ratio);
+    const bounds = { left: 80, right: width - 18, top: 10, bottom: height - 50 };
+    const x = value => bounds.left + (value - options.xMin) / (options.xMax - options.xMin) * (bounds.right - bounds.left);
+    const y = value => bounds.bottom - (value - options.yMin) / (options.yMax - options.yMin) * (bounds.bottom - bounds.top);
+    ctx.font = "16px " + colour("--font");
+    ctx.fillStyle = colors.muted;
+    ctx.textAlign = "right";
+    ctx.textBaseline = "middle";
+    for (const tick of options.yTicks) {
+      drawLine(ctx, [[bounds.left, y(tick)], [bounds.right, y(tick)]], colors.grid, 1);
+      ctx.fillText(options.yFormat(tick), bounds.left - 10, y(tick));
+    }
+    drawLine(ctx, [[bounds.left, bounds.top], [bounds.left, bounds.bottom], [bounds.right, bounds.bottom]], "#c8d4e0", 1);
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    for (const tick of options.xTicks) {
+      ctx.fillText(options.xFormat(tick), x(tick), bounds.bottom + 7);
+    }
+    ctx.fillText(options.xLabel, (bounds.left + bounds.right) / 2, height - 19);
+    ctx.save();
+    ctx.translate(9, (bounds.top + bounds.bottom) / 2);
+    ctx.rotate(-Math.PI / 2);
+    ctx.fillText(options.yLabel, 0, 0);
+    ctx.restore();
+    return { ctx, bounds, x, y };
+  }
+
+  function drawScatter() {
+    const points = data.scatter.filter(row => state.year === "all" || String(row.year) === state.year);
+    const ticks = [-30, -20, -10, 0, 10, 20];
+    const { ctx, bounds, x, y } = frame(forecastCanvas, {
+      xMin: -32, xMax: 25, yMin: -32, yMax: 25, xTicks: ticks, yTicks: ticks,
+      xFormat: value => String(value), yFormat: value => String(value),
+      xLabel: "Realised change (%)", yLabel: "Forecast change (%)"
+    });
+    drawLine(ctx, [[bounds.left, bounds.bottom], [bounds.right, bounds.top]], "#7e8d9c", 1.5, [6, 5]);
+    scatterMarks = [];
+    for (const row of points) {
+      const [px, py] = [x(row.actual), y(row.forecast)];
+      const july = row.height === data.july.height;
+      ctx.beginPath();
+      ctx.arc(px, py, july ? 5 : 3.5, 0, Math.PI * 2);
+      ctx.fillStyle = colors.orange;
+      ctx.globalAlpha = 0.67;
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      if (july) {
+        ctx.strokeStyle = colors.ink;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.fillStyle = colors.ink;
+        ctx.textBaseline = "top";
+        ctx.textAlign = "left";
+        ctx.fillText("Jul 2021", px + 11, py - 4);
+      }
+      scatterMarks.push({ px, py, row });
+    }
+    forecastCanvas.setAttribute("aria-label", points.length + " rolling difficulty forecasts plotted against realised percentage changes");
+  }
+
+  function drawAnnual() {
+    const years = data.annual.map(row => row.year);
+    const { ctx, bounds, x, y } = frame(byId("annual-chart"), {
+      xMin: years[0] - 0.53, xMax: years.at(-1) + 0.53, yMin: 0, yMax: 0.164,
+      xTicks: years, yTicks: [0, 0.04, 0.08, 0.12, 0.16],
+      xFormat: value => value === data.last_year ? value + "*" : String(value),
+      yFormat: value => value.toFixed(2), xLabel: "Test year by forecast origin",
+      yLabel: "MAE reduction (pp)"
+    });
+    if (state.year !== "all") {
+      const selectedX = x(Number(state.year));
+      ctx.fillStyle = "#eef5fa";
+      ctx.fillRect(selectedX - 29, bounds.top, 58, bounds.bottom - bounds.top);
+    }
+    for (const row of data.annual) {
+      const midpoint = x(row.year);
+      ctx.fillStyle = colors.orange;
+      ctx.fillRect(midpoint - 21, y(row.rolling), 18, y(0) - y(row.rolling));
+      ctx.fillStyle = colors.sky;
+      ctx.fillRect(midpoint + 3, y(row.ensemble), 18, y(0) - y(row.ensemble));
+    }
+    drawLine(ctx, [[bounds.left, y(0)], [bounds.right, y(0)]], colors.blue, 1.25);
+  }
+
+  function insertTableRow(target, cells, className = "") {
+    const row = target.insertRow();
+    row.className = className;
+    for (const [index, value] of cells.entries()) {
+      if (index === 0) {
+        const label = document.createElement("th");
+        label.scope = "row";
+        label.style.fontSize = "18px";
+        label.style.color = "inherit";
+        label.textContent = value;
+        row.appendChild(label);
+      } else {
+        const cell = row.insertCell();
+        cell.textContent = value;
+      }
+    }
+    return row;
+  }
+
+  function updateForecast() {
+    const summary = data.summary[state.year];
+    const rolling = summary.rolling;
+    const pace = summary.pace;
+    byId("forecast-count").textContent = whole.format(rolling.count);
+    byId("forecast-period").textContent = state.year === "all" ? "Matched test origins, 2016–2026"
+      : (state.year === String(data.last_year) ? state.year + " through 30 November UTC" : "Forecasts issued in " + state.year);
+    setValueWithUnit("rolling-mae", rolling.mae.toFixed(3), "pp");
+    setValueWithUnit("rolling-gain", rolling.gain.toFixed(3), "pp");
+    byId("pace-mae").textContent = "Pace benchmark " + pace.mae.toFixed(3) + " pp";
+    const relativeGain = 100 * rolling.gain / pace.mae;
+    byId("relative-gain").textContent = relativeGain === 0 ? "Matches pace"
+      : Math.abs(relativeGain).toFixed(2) + (relativeGain > 0 ? "% lower MAE" : "% higher MAE");
+    byId("rolling-coverage").textContent = rolling.coverage.toFixed(1) + "%";
+    byId("rolling-width").textContent = rolling.width.toFixed(2) + " pp median interval width";
+    const rows = byId("comparison-rows");
+    rows.replaceChildren();
+    const names = { rolling: "Rolling history blend", pace: "Pace benchmark", flat: "Flat benchmark", expanding: "Expanding", ensemble: "50/50 ensemble" };
+    for (const model of Object.keys(names)) {
+      const score = summary[model];
+      insertTableRow(rows, [
+        names[model], score.mae.toFixed(3), score.gain.toFixed(3),
+        score.hashError === null ? "—" : score.hashError.toFixed(2),
+        score.coverage.toFixed(1) + "%"
+      ], model === "rolling" ? "emphasis" : "");
+    }
+    drawScatter();
+    drawAnnual();
+  }
+
+  function selectPowerEpoch(row) {
+    state.epoch = String(row.height);
+    epochPicker.value = state.epoch;
+    updatePower();
+    byId("selection-status").textContent = fullDate.format(new Date(row.date)) + " forecast selected. Break-even " + euro.format(row.point) + " per MWh.";
+  }
+
+  function drawPower(selected) {
+    const months = [0, 2, 4, 6, 8, 10].map(month => Date.UTC(data.last_year, month, 5));
+    const yMin = 58;
+    const yMax = 78;
+    const { ctx, bounds, x, y } = frame(powerCanvas, {
+      xMin: Date.UTC(data.last_year, 0, 1), xMax: Date.UTC(data.last_year, 11, 1),
+      yMin, yMax, xTicks: months, yTicks: [60, 64, 68, 72, 76],
+      xFormat: value => new Intl.DateTimeFormat("en-GB", { month: "short", timeZone: "UTC" }).format(value),
+      yFormat: value => "€" + value, xLabel: "Forecast origin (UTC)", yLabel: "Break-even price (EUR/MWh)"
+    });
+    const pairs = field => data.power.map(row => [x(Date.parse(row.date)), y(row[field])]);
+    const band = [...pairs("high"), ...pairs("low").reverse()];
+    ctx.beginPath();
+    band.forEach(([px, py], i) => i ? ctx.lineTo(px, py) : ctx.moveTo(px, py));
+    ctx.closePath();
+    ctx.fillStyle = colors.orange;
+    ctx.globalAlpha = 0.14;
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    drawLine(ctx, [[bounds.left, y(65)], [bounds.right, y(65)]], "#4b5e71", 1.7, [2, 5]);
+    drawLine(ctx, pairs("actual"), colors.blue, 2.5, [8, 5]);
+    drawLine(ctx, pairs("point"), colors.orange, 2.8);
+    powerMarks = data.power.map(row => ({ row, px: x(Date.parse(row.date)), py: y(row.point) }));
+    for (const { px, py } of powerMarks) {
+      ctx.beginPath();
+      ctx.arc(px, py, 3.5, 0, Math.PI * 2);
+      ctx.fillStyle = colors.orange;
+      ctx.fill();
+    }
+    const selectedX = x(Date.parse(selected.date));
+    const selectedY = y(selected.point);
+    drawLine(ctx, [[selectedX, bounds.top], [selectedX, bounds.bottom]], "#7e8d9c", 1.3, [4, 5]);
+    ctx.beginPath();
+    ctx.arc(selectedX, selectedY, 6, 0, Math.PI * 2);
+    ctx.fillStyle = colors.orange;
+    ctx.fill();
+    ctx.strokeStyle = "white";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+
+  function updatePower() {
+    const row = data.power.find(item => String(item.height) === state.epoch);
+    const revenue = row.point * data.energy_mwh;
+    setValueWithUnit("power-point", euro.format(row.point), "/MWh");
+    setValueWithUnit("power-interval", euro.format(row.low) + " – " + euro.format(row.high), "/MWh");
+    setValueWithUnit("power-revenue", euro.format(revenue), "/day");
+    setValueWithUnit("power-energy", data.energy_mwh.toFixed(3), "MWh/day");
+    byId("power-height").textContent = "Applies from block " + whole.format(row.outcome_height);
+    byId("tariff-context").textContent = fullDate.format(new Date(row.date)) + " point forecast";
+    const tariffRows = byId("tariff-rows");
+    tariffRows.replaceChildren();
+    for (const price of data.tariffs) {
+      const cost = data.energy_mwh * price;
+      const margin = revenue - cost;
+      const rendered = insertTableRow(tariffRows, [
+        "€" + price + "/MWh", euro.format(cost), (margin >= 0 ? "+" : "−") + euro.format(Math.abs(margin))
+      ], price === 65 ? "reference-row" : "");
+      rendered.cells[2].className = margin >= 0 ? "good" : "shortfall";
+    }
+    drawPower(row);
+  }
+
+  function locateMark(event, canvas, marks, horizontalOnly) {
+    const rect = canvas.getBoundingClientRect();
+    const localX = (event.clientX - rect.left) * canvas.clientWidth / rect.width;
+    const localY = (event.clientY - rect.top) * canvas.clientHeight / rect.height;
+    let nearest;
+    let distance = horizontalOnly ? 12 : 9;
+    for (const mark of marks) {
+      const deltaX = localX - mark.px;
+      const separation = horizontalOnly ? Math.abs(deltaX) : Math.hypot(deltaX, localY - mark.py);
+      if (separation < distance) {
+        nearest = mark;
+        distance = separation;
+      }
+    }
+    return nearest;
+  }
+
+  function hoverTip(canvas, detail, marks, describe, horizontalOnly = false) {
+    canvas.addEventListener("pointermove", event => {
+      const mark = locateMark(event, canvas, marks(), horizontalOnly);
+      detail.hidden = !mark;
+      if (mark) {
+        detail.textContent = describe(mark.row);
+        const left = Math.min(mark.px + 12, canvas.clientWidth - detail.offsetWidth - 8);
+        detail.style.left = Math.max(left, 0) + "px";
+        detail.style.top = Math.max(mark.py - 38, 0) + "px";
+      }
+    });
+    canvas.addEventListener("pointerleave", () => { detail.hidden = true; });
+  }
+
+  function showPage(page) {
+    state.page = page;
+    for (const [id, layout] of Object.entries(layouts)) layout.hidden = id !== page;
+    if (page === "forecast") updateForecast();
+    else updatePower();
+  }
+
+  function showPageFromHash() {
+    showPage(location.hash === "#electricity" ? "power" : "forecast");
+  }
+
+  function scalePreview() {
+    const capture = new URLSearchParams(location.search).has("capture");
+    const scale = capture ? 1 : Math.min(1, (window.innerWidth - 26) / 1920);
+    byId("preview-frame").style.width = 1920 * scale + "px";
+    byId("preview-frame").style.height = 1080 * scale + "px";
+    byId("report").style.transform = "scale(" + scale + ")";
+  }
+
+  populateOptions();
+  byId("july-forecast").textContent = data.july.forecast.toFixed(2) + "%";
+  byId("july-actual").textContent = data.july.actual.toFixed(2) + "%";
+  byId("july-timing").textContent = "The remaining intervals averaged " + data.july.realisedMinutes.toFixed(2)
+    + " minutes per block. The midpoint forecast projected " + data.july.projectedMinutes.toFixed(2) + " minutes.";
+  for (const [label, value] of data.assumptions) {
+    const term = document.createElement("dt");
+    const definition = document.createElement("dd");
+    term.textContent = label;
+    definition.textContent = value;
+    byId("assumption-list").append(term, definition);
+  }
+  for (const button of document.querySelectorAll("[data-page]")) {
+    button.addEventListener("click", () => {
+      location.hash = button.dataset.page === "power" ? "electricity" : "forecast";
+    });
+  }
+  yearPicker.addEventListener("change", () => {
+    state.year = yearPicker.value;
+    updateForecast();
+    byId("selection-status").textContent = yearPicker.selectedOptions[0].textContent + " selected.";
+  });
+  epochPicker.addEventListener("change", () => selectPowerEpoch(data.power.find(row => String(row.height) === epochPicker.value)));
+  powerCanvas.addEventListener("click", event => {
+    const mark = locateMark(event, powerCanvas, powerMarks, true);
+    if (mark) selectPowerEpoch(mark.row);
+  });
+  hoverTip(forecastCanvas, byId("scatter-detail"), () => scatterMarks, row =>
+    fullDate.format(new Date(row.date)) + " · Forecast " + row.forecast.toFixed(2) + "% · Actual " + row.actual.toFixed(2) + "%");
+  hoverTip(powerCanvas, byId("power-detail"), () => powerMarks, row =>
+    monthDay.format(new Date(row.date)) + " · " + euro.format(row.point) + "/MWh", true);
+  document.body.classList.toggle("capture", new URLSearchParams(location.search).has("capture"));
+  scalePreview();
+  showPageFromHash();
+  window.addEventListener("hashchange", showPageFromHash);
+  window.addEventListener("resize", scalePreview);
+</script>
+</body>
+</html>
